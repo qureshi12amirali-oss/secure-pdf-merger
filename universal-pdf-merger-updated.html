@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Secure Local PDF Merger</title>
+    
+    <!-- Core PDF Libraries -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    
+    <!-- Word DOCX Rendering (Replaces Mammoth for exact page count) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://unpkg.com/docx-preview@0.3.2/dist/docx-preview.min.js"></script>
+    
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f1f5f9; color: #0f172a; padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; }
+        
+        h1 { text-align: center; margin-bottom: 10px; font-size: 2rem; color: #1e293b; }
+        .subtitle { text-align: center; color: #64748b; margin-bottom: 25px; font-size: 1rem; }
+        
+        /* Guide Box */
+        .guide-box { display: flex; justify-content: space-around; background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05); }
+        .guide-step { text-align: center; flex: 1; padding: 0 10px; }
+        .guide-step .icon { font-size: 1.8rem; margin-bottom: 8px; }
+        .guide-step h4 { font-size: 0.9rem; color: #334155; margin-bottom: 4px; }
+        .guide-step p { font-size: 0.8rem; color: #64748b; }
+
+        /* Upload Area */
+        .upload-section { background: #fff; border: 2px dashed #cbd5e1; border-radius: 12px; padding: 40px 20px; margin-bottom: 20px; text-align: center; transition: all 0.2s; cursor: pointer; }
+        .upload-section.dragover { border-color: #3b82f6; background: #eff6ff; }
+        .upload-label { display: inline-block; background: #3b82f6; color: #fff; padding: 12px 24px; border-radius: 8px; cursor: pointer; font-weight: 600; transition: background 0.2s; margin-bottom: 10px; }
+        .upload-label:hover { background: #2563eb; }
+        #fileInput { display: none; }
+        .upload-hint { font-size: 0.85rem; color: #64748b; }
+        .privacy-badge { display: inline-block; background: #dcfce7; color: #166534; padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 600; margin-top: 10px; }
+
+        /* File Cards */
+        .file-section { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); }
+        .file-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 15px; }
+        .file-header h3 { font-size: 1.1rem; color: #1e293b; }
+        .page-grid { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+        .page-card { border: 2px solid #e2e8f0; border-radius: 8px; padding: 6px; cursor: pointer; transition: all 0.2s; position: relative; background: #f8fafc; text-align: center; display: flex; flex-direction: column; align-items: center; }
+        .page-card:hover { border-color: #3b82f6; }
+        .page-card.selected { border-color: #3b82f6; background: #eff6ff; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3); }
+        .page-card img { width: 130px; height: auto; display: block; border-radius: 4px; background: #fff; pointer-events: none; }
+        .page-number { font-size: 0.75rem; font-weight: 600; color: #64748b; margin-top: 4px; }
+        .selection-order { position: absolute; top: -8px; right: -8px; background: #3b82f6; color: #fff; font-size: 0.7rem; font-weight: bold; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+        .preview-btn { background: transparent; border: none; color: #3b82f6; font-size: 0.7rem; cursor: pointer; padding: 3px 6px; margin-top: 3px; border-radius: 4px; font-weight: 600; width: 100%; transition: background 0.15s; }
+        .preview-btn:hover { background: #dbeafe; }
+
+        /* Action Bar */
+        .action-bar { text-align: center; margin-top: 20px; padding: 20px; background: #fff; border-radius: 12px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); position: sticky; bottom: 20px; z-index: 10; }
+        .action-bar button { background: #10b981; color: #fff; border: none; padding: 14px 32px; border-radius: 8px; font-size: 1.1rem; font-weight: 600; cursor: pointer; transition: background 0.2s; width: 100%; max-width: 300px; }
+        .action-bar button:hover { background: #059669; }
+        .action-bar button:disabled { background: #94a3b8; cursor: not-allowed; }
+        .status-msg { margin-top: 12px; color: #64748b; font-size: 0.9rem; font-weight: 500; }
+        .error-msg { color: #ef4444; font-weight: 600; }
+
+        /* Modal */
+        .modal { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.85); z-index: 1000; align-items: center; justify-content: center; padding: 20px; backdrop-filter: blur(4px); }
+        .modal.active { display: flex; }
+        .modal-content { background: #fff; border-radius: 12px; max-width: 96vw; max-height: 96vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4); }
+        .modal-header { padding: 14px 20px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+        .modal-header h3 { font-size: 0.95rem; font-weight: 600; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+        .zoom-controls { display: flex; align-items: center; gap: 6px; }
+        .zoom-btn { background: #f1f5f9; border: 1px solid #e2e8f0; color: #0f172a; width: 28px; height: 28px; border-radius: 6px; font-size: 1.2rem; font-weight: bold; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+        .zoom-btn:hover { background: #e2e8f0; }
+        .zoom-level { font-size: 0.8rem; font-weight: 600; min-width: 45px; text-align: center; color: #64748b; }
+        .close-modal { font-size: 1.8rem; cursor: pointer; color: #64748b; background: none; border: none; padding: 0 8px; }
+        .modal-body { padding: 16px; overflow: auto; display: flex; justify-content: center; align-items: center; background: #f8fafc; flex: 1; min-height: 200px; cursor: grab; }
+        .modal-body:active { cursor: grabbing; }
+        .modal-body canvas { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2); border-radius: 4px; display: block; pointer-events: none; }
+        .modal-footer { padding: 14px 20px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+        .nav-btn { background: #f1f5f9; border: 1px solid #e2e8f0; color: #0f172a; padding: 10px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.9rem; }
+        .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .preview-select-btn { background: #10b981; color: #fff; border: none; padding: 10px 20px; border-radius: 6px; font-weight: 600; cursor: pointer; flex: 1; font-size: 0.9rem; }
+        .preview-select-btn.selected { background: #ef4444; }
+
+        /* Loading Overlay */
+        .loading-overlay { display: none; position: fixed; inset: 0; background: rgba(255,255,255,0.85); z-index: 9999; align-items: center; justify-content: center; flex-direction: column; backdrop-filter: blur(4px); }
+        .loading-overlay.active { display: flex; }
+        .spinner { width: 50px; height: 50px; border: 5px solid #e2e8f0; border-top: 5px solid #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📄 Secure PDF Merger</h1>
+        <p class="subtitle">Merge PDFs, Word Docs, Images, and Text files directly in your browser.</p>
+
+        <div class="guide-box">
+            <div class="guide-step">
+                <div class="icon">📤</div>
+                <h4>1. Upload Files</h4>
+                <p>Select or drag files into the box. We support PDF, DOC, DOCX, TXT, and Images.</p>
+            </div>
+            <div class="guide-step">
+                <div class="icon">☑️</div>
+                <h4>2. Select & Order</h4>
+                <p>Click the pages you want to keep. They will be numbered in the order you click them.</p>
+            </div>
+            <div class="guide-step">
+                <div class="icon">📥</div>
+                <h4>3. Download</h4>
+                <p>Click "Merge" to instantly combine your pages into a single, perfectly ordered PDF.</p>
+            </div>
+        </div>
+
+        <div class="upload-section" id="dropZone">
+            <label class="upload-label" for="fileInput">📂 Choose Files</label>
+            <input type="file" id="fileInput" multiple accept="application/pdf, image/jpeg, image/png, image/webp, .txt, .doc, .docx, application/msword">
+            <div class="upload-hint">or drag and drop files here</div>
+            <div class="privacy-badge">🔒 100% Private - Files never leave your device</div>
+        </div>
+
+        <div id="filesContainer"></div>
+
+        <div class="action-bar">
+            <button id="mergeBtn" disabled>Merge Selected Pages</button>
+            <div class="status-msg" id="statusMsg">Waiting for files...</div>
+        </div>
+    </div>
+
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="spinner"></div>
+        <h3 style="color: #3b82f6;">Processing File...</h3>
+        <p style="color: #64748b; margin-top: 8px;">Converting to PDF locally. Please wait.</p>
+    </div>
+
+    <!-- Preview Modal -->
+    <div id="previewModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="previewTitle">Page Preview</h3>
+                <div class="zoom-controls">
+                    <button class="zoom-btn" id="zoomOutBtn">−</button>
+                    <span class="zoom-level" id="zoomLevel">100%</span>
+                    <button class="zoom-btn" id="zoomInBtn">+</button>
+                </div>
+                <button class="close-modal">&times;</button>
+            </div>
+            <div class="modal-body" id="previewBody">
+                <canvas id="previewCanvas"></canvas>
+            </div>
+            <div class="modal-footer">
+                <button class="nav-btn" id="previewPrevBtn">← Prev</button>
+                <button class="preview-select-btn" id="previewSelectBtn">Select This Page</button>
+                <button class="nav-btn" id="previewNextBtn">Next →</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+        const fileInput = document.getElementById('fileInput');
+        const filesContainer = document.getElementById('filesContainer');
+        const mergeBtn = document.getElementById('mergeBtn');
+        const statusMsg = document.getElementById('statusMsg');
+        const dropZone = document.getElementById('dropZone');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+
+        const previewModal = document.getElementById('previewModal');
+        const previewBody = document.getElementById('previewBody');
+        const previewCanvas = document.getElementById('previewCanvas');
+        const previewTitle = document.getElementById('previewTitle');
+        const previewSelectBtn = document.getElementById('previewSelectBtn');
+        const previewPrevBtn = document.getElementById('previewPrevBtn');
+        const previewNextBtn = document.getElementById('previewNextBtn');
+        const zoomInBtn = document.getElementById('zoomInBtn');
+        const zoomOutBtn = document.getElementById('zoomOutBtn');
+        const zoomLevelText = document.getElementById('zoomLevel');
+
+        let filesData = [];
+        let selectionCounter = 0;
+        let previewState = { fileId: null, pageIndex: 0 };
+        let previewRenderToken = 0;
+        let previewZoom = 1;
+
+        /* =====================================================================
+           LEGACY .DOC OLE2 PARSER 
+           ===================================================================== */
+        function parseCompoundFile(arrayBuffer) {
+            const bytes = new Uint8Array(arrayBuffer); const dv = new DataView(arrayBuffer);
+            const SIG = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+            for (let i = 0; i < 8; i++) if (bytes[i] !== SIG[i]) throw new Error('Not a valid OLE2 document');
+            
+            const sectorSize = 1 << dv.getUint16(30, true); const miniSectorSize = 1 << dv.getUint16(32, true);
+            const dirStart = dv.getUint32(48, true); const miniCutoff = dv.getUint32(56, true);
+            const miniFatStart = dv.getUint32(60, true); const difatStart = dv.getUint32(68, true);
+            
+            const sectorPos = (n) => (n + 1) * sectorSize;
+            const sectorView = (n) => new DataView(arrayBuffer, sectorPos(n), sectorSize);
+            
+            const fatSectors = []; for (let i = 0; i < 109; i++) { const s = dv.getUint32(76 + i * 4, true); if (s < 0xFFFFFFFA) fatSectors.push(s); }
+            let difat = difatStart; let guard = 0;
+            while (difat < 0xFFFFFFFA && guard++ < 100) { const v = sectorView(difat); for (let i = 0; i < sectorSize / 4 - 1; i++) { const s = v.getUint32(i * 4, true); if (s < 0xFFFFFFFA) fatSectors.push(s); } difat = v.getUint32(sectorSize - 4, true); }
+            
+            const fat = []; for (const s of fatSectors) { const v = sectorView(s); for (let i = 0; i < sectorSize / 4; i++) fat.push(v.getUint32(i * 4, true)); }
+            const chainOf = (start, table) => { const c = []; let s = start; let g = 0; while (s < 0xFFFFFFFA && g++ < 100000) { c.push(s); s = table[s]; } return c; };
+            const readBigStream = (start, size) => { const out = new Uint8Array(size); let pos = 0; for (const s of chainOf(start, fat)) { if (pos >= size) break; const off = sectorPos(s); out.set(bytes.subarray(off, off + Math.min(sectorSize, size - pos)), pos); pos += sectorSize; } return out; };
+            
+            const dirChain = chainOf(dirStart, fat); const dirBytes = readBigStream(dirStart, dirChain.length * sectorSize);
+            const entries = [];
+            for (let off = 0; off < dirBytes.length; off += 128) {
+                const e = new DataView(dirBytes.buffer, off, 128); const nl = e.getUint16(64, true); const t = e.getUint8(66);
+                if (t === 0) continue; let name = ''; for (let i = 0; i < nl - 2; i += 2) name += String.fromCharCode(e.getUint16(i, true));
+                entries.push({ name, type: t, startSector: e.getUint32(116, true), size: e.getUint32(124, true) * 4294967296 + e.getUint32(120, true) });
+            }
+            
+            const root = entries.find(e => e.type === 5); const miniStream = root && root.size > 0 ? readBigStream(root.startSector, root.size) : new Uint8Array(0);
+            const miniFatBytes = (miniFatStart >= 0xFFFFFFFA) ? new Uint8Array(0) : readBigStream(miniFatStart, chainOf(miniFatStart, fat).length * sectorSize);
+            const miniFat = []; for (let i = 0; i < miniFatBytes.length; i += 4) miniFat.push(new DataView(miniFatBytes.buffer).getUint32(i, true));
+            
+            const readStream = (name) => {
+                const entry = entries.find(e => e.type === 2 && e.name.toLowerCase() === name.toLowerCase());
+                if (!entry || entry.size === 0) return null;
+                if (entry.size < miniCutoff) {
+                    const out = new Uint8Array(entry.size); let pos = 0;
+                    for (const ms of chainOf(entry.startSector, miniFat)) { if (pos >= entry.size) break; out.set(miniStream.subarray(ms * miniSectorSize, ms * miniSectorSize + Math.min(miniSectorSize, entry.size - pos)), pos); pos += miniSectorSize; }
+                    return out;
+                }
+                return readBigStream(entry.startSector, entry.size);
+            };
+            return { readStream };
+        }
+
+        function extractLegacyDocText(buffer) {
+            const cfb = parseCompoundFile(buffer); const word = cfb.readStream('WordDocument');
+            if (!word || word.length < 0x01AA) throw new Error('Invalid WordDocument');
+            const wdv = new DataView(word.buffer); const flags = wdv.getUint16(10, true);
+            const table = cfb.readStream((flags & 0x0200) ? '1Table' : '0Table') || cfb.readStream('0Table') || cfb.readStream('1Table');
+            const fcClx = wdv.getUint32(0x01A2, true); const lcbClx = wdv.getUint32(0x01A6, true); const ccpText = wdv.getUint32(0x004C, true);
+            if (!table || lcbClx === 0 || fcClx + lcbClx > table.length) throw new Error('No piece table');
+            
+            const clx = table.subarray(fcClx, fcClx + lcbClx); let p = 0; let plcPcd = null;
+            while (p < clx.length) {
+                if (clx[p] === 1) { p += 3 + (clx[p+1] | (clx[p+2] << 8)); } 
+                else if (clx[p] === 2) { plcPcd = clx.subarray(p + 5, p + 5 + (clx[p+1] | (clx[p+2]<<8) | (clx[p+3]<<16) | (clx[p+4]<<24))); break; } 
+                else break;
+            }
+            if (!plcPcd) throw new Error('No PlcPcd');
+            
+            const pcDv = new DataView(plcPcd.buffer, plcPcd.byteOffset); const n = Math.floor((plcPcd.length - 4) / 12); const cps = []; for (let i = 0; i <= n; i++) cps.push(pcDv.getUint32(i * 4, true));
+            let remaining = (ccpText > 0 && ccpText <= cps[n]) ? ccpText : cps[n];
+            const cp1252 = new TextDecoder('windows-1252'); const utf16 = new TextDecoder('utf-16le'); const parts = [];
+            
+            for (let i = 0; i < n && remaining > 0; i++) {
+                const count = cps[i + 1] - cps[i]; if (count <= 0) continue; const pcdOff = (n + 1) * 4 + i * 8; if (pcdOff + 8 > plcPcd.length) break;
+                const fcRaw = pcDv.getUint32(pcdOff + 2, true); const comp = (fcRaw & 0x40000000) !== 0; let fc = fcRaw & 0x3FFFFFFF; if (comp) fc = Math.floor(fc / 2);
+                const take = Math.min(count, remaining);
+                parts.push(comp ? cp1252.decode(word.subarray(fc, fc + take)) : utf16.decode(word.subarray(fc, fc + take * 2)));
+                remaining -= take;
+            }
+            return parts.join('').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/\r/g, '\n');
+        }
+
+        /* =====================================================================
+           UNIVERSAL CONVERTER
+           ===================================================================== */
+        function renderTextToCanvas(text, isDoc = false) {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            const pageW = 794, pageH = 1123, margin = 80;
+            
+            ctx.font = isDoc ? '16px Arial, sans-serif' : '15px "Courier New", monospace';
+            const lines = [];
+            text.split('\n').forEach(line => {
+                if (!line.trim()) { lines.push(''); return; }
+                let cur = '';
+                for (const char of line) {
+                    if (ctx.measureText(cur + char).width > pageW - margin * 2) { lines.push(cur); cur = char; }
+                    else cur += char;
+                }
+                lines.push(cur);
+            });
+
+            const lh = isDoc ? 28 : 24;
+            const totalP = Math.ceil((lines.length * lh + margin * 2) / pageH);
+            const pages = [];
+
+            for (let p = 0; p < totalP; p++) {
+                canvas.width = pageW; canvas.height = pageH;
+                ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pageW, pageH);
+                ctx.fillStyle = '#000'; ctx.font = isDoc ? '16px Arial, sans-serif' : '15px "Courier New", monospace';
+                ctx.textBaseline = 'top';
+                
+                const start = Math.floor((p * (pageH - margin * 2)) / lh);
+                const end = Math.min(lines.length, Math.floor(((p + 1) * (pageH - margin * 2)) / lh));
+                for (let i = start; i < end; i++) ctx.fillText(lines[i], margin, margin + (i - start) * lh);
+                pages.push(canvas.toDataURL('image/jpeg', 0.95));
+            }
+            return pages;
+        }
+
+        async function fileToPdfBuffer(file) {
+            const name = file.name.toLowerCase();
+            const type = (file.type || '').toLowerCase();
+
+            // 1. PDF
+            if (type === 'application/pdf' || name.endsWith('.pdf')) return await file.arrayBuffer();
+
+            const pdfDoc = await PDFLib.PDFDocument.create();
+
+            // 2. Images
+            if (type.startsWith('image/')) {
+                const arrayBuffer = await file.arrayBuffer();
+                let image;
+                try {
+                    if (type === 'image/jpeg' || type === 'image/jpg') image = await pdfDoc.embedJpg(arrayBuffer);
+                    else if (type === 'image/png') image = await pdfDoc.embedPng(arrayBuffer);
+                    else throw new Error("Convert to PNG");
+                } catch (e) {
+                    const blob = new Blob([arrayBuffer], { type: file.type });
+                    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(blob); });
+                    const canvas = document.createElement('canvas');
+                    canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+                    canvas.getContext('2d').drawImage(img, 0, 0);
+                    const pngBytes = await fetch(canvas.toDataURL('image/png')).then(r => r.arrayBuffer());
+                    image = await pdfDoc.embedPng(pngBytes);
+                }
+                const page = pdfDoc.addPage([image.width, image.height]);
+                page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height });
+                return await pdfDoc.save();
+            }
+
+            // 3. Text (.txt) & Legacy Word (.doc)
+            if (type === 'text/plain' || name.endsWith('.txt') || name.endsWith('.doc') || type === 'application/msword') {
+                let text = '';
+                if (name.endsWith('.doc') || type === 'application/msword') {
+                    text = extractLegacyDocText(await file.arrayBuffer());
+                } else {
+                    text = await file.text();
+                }
+                
+                const pageDataUrls = renderTextToCanvas(text, name.endsWith('.doc'));
+                for (const url of pageDataUrls) {
+                    const imgBytes = await fetch(url).then(r => r.arrayBuffer());
+                    const img = await pdfDoc.embedJpg(imgBytes);
+                    const page = pdfDoc.addPage([595.28, 841.89]); 
+                    page.drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 });
+                }
+                return await pdfDoc.save();
+            }
+
+            // 4. Modern Word (.docx) using docx-preview for EXACT page counts
+            if (name.endsWith('.docx')) {
+                if (!window.docx || !window.html2canvas) throw new Error("Word libraries missing.");
+                
+                const blob = new Blob([await file.arrayBuffer()]);
+                const container = document.createElement('div');
+                // Must be rendered visibly to calculate layout correctly, but hidden from user
+                container.style.position = 'absolute'; 
+                container.style.left = '-9999px'; 
+                container.style.top = '0';
+                document.body.appendChild(container);
+
+                // Render DOCX into physical page sections
+                await window.docx.renderAsync(blob, container, null, {
+                    className: "docx",
+                    inWrapper: true,
+                    breakPages: true, // THIS FIXES THE PAGE COUNT
+                    ignoreWidth: false,
+                    ignoreHeight: false
+                });
+
+                // Wait for images inside the Word doc to load
+                const imgs = container.querySelectorAll('img');
+                await Promise.all(Array.from(imgs).map(img => img.complete ? Promise.resolve() : new Promise(res => { img.onload = res; img.onerror = res; })));
+
+                // Find all generated physical pages
+                const sections = container.querySelectorAll('.docx-wrapper > section');
+                const a4W = 595.28, a4H = 841.89;
+
+                if (sections.length > 0) {
+                    for (const section of sections) {
+                        // Render each page individually
+                        const canvas = await html2canvas(section, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+                        const imgBytes = await fetch(canvas.toDataURL('image/jpeg', 0.9)).then(r => r.arrayBuffer());
+                        const img = await pdfDoc.embedJpg(imgBytes);
+                        const page = pdfDoc.addPage([a4W, a4H]);
+                        page.drawImage(img, { x: 0, y: 0, width: a4W, height: a4H });
+                    }
+                } else {
+                    // Fallback if page sections aren't detected
+                    const canvas = await html2canvas(container, { scale: 2, backgroundColor: '#ffffff' });
+                    const imgW = canvas.width; const imgScale = a4W / imgW; const pageHInImg = a4H / imgScale;
+                    let y = 0;
+                    while (y < canvas.height) {
+                        const pageCanvas = document.createElement('canvas');
+                        pageCanvas.width = imgW; pageCanvas.height = Math.min(pageHInImg, canvas.height - y);
+                        const pCtx = pageCanvas.getContext('2d');
+                        pCtx.fillStyle = '#ffffff'; pCtx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+                        pCtx.drawImage(canvas, 0, y, imgW, pageCanvas.height, 0, 0, imgW, pageCanvas.height);
+                        const imgBytes = await fetch(pageCanvas.toDataURL('image/jpeg', 0.9)).then(r => r.arrayBuffer());
+                        const img = await pdfDoc.embedJpg(imgBytes);
+                        const pdfPage = pdfDoc.addPage([a4W, a4H]);
+                        pdfPage.drawImage(img, { x: 0, y: a4H - (pageCanvas.height * imgScale), width: a4W, height: pageCanvas.height * imgScale });
+                        y += pageHInImg;
+                    }
+                }
+
+                document.body.removeChild(container);
+                return await pdfDoc.save();
+            }
+
+            throw new Error("Unsupported format.");
+        }
+
+        /* =====================================================================
+           UI & LOGIC
+           ===================================================================== */
+        async function processFiles(files) {
+            if (!files.length) return;
+            loadingOverlay.classList.add('active');
+            statusMsg.textContent = 'Processing files...';
+            
+            // Let the UI paint the loading spinner before heavy processing
+            await new Promise(r => setTimeout(r, 50));
+
+            for (const file of files) {
+                try {
+                    const arrayBuffer = await fileToPdfBuffer(file);
+                    const pdfDoc = await PDFLib.PDFDocument.load(arrayBuffer);
+                    const pdfJsDoc = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
+
+                    const fileEntry = { id: 'file-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5), name: file.name, pdfDoc, pdfJsDoc, pages: [] };
+
+                    for (let i = 0; i < pdfDoc.getPageCount(); i++) {
+                        const page = await pdfJsDoc.getPage(i + 1);
+                        const viewport = page.getViewport({ scale: 1 });
+                        const scale = 150 / viewport.width;
+                        const scaledViewport = page.getViewport({ scale });
+
+                        const thumbCanvas = document.createElement('canvas');
+                        thumbCanvas.width = scaledViewport.width; thumbCanvas.height = scaledViewport.height;
+                        const ctx = thumbCanvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, thumbCanvas.width, thumbCanvas.height);
+                        await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
+
+                        fileEntry.pages.push({ pageIndex: i, selected: false, order: null, thumbnailURL: thumbCanvas.toDataURL('image/jpeg', 0.9) });
+                    }
+                    filesData.push(fileEntry);
+                } catch (err) {
+                    console.error(err);
+                    statusMsg.innerHTML = `<span class="error-msg">Error processing "${file.name}": ${err.message}</span>`;
+                }
+            }
+
+            loadingOverlay.classList.remove('active');
+            fileInput.value = '';
+            renderUI();
+            updateMergeButton();
+        }
+
+        function renderUI() {
+            filesContainer.innerHTML = '';
+            filesData.forEach(fd => {
+                const section = document.createElement('div'); section.className = 'file-section';
+                section.innerHTML = `<div class="file-header"><h3>📎 ${fd.name}</h3><span style="color:#64748b; font-size:0.85rem;">${fd.pages.length} page(s)</span></div>`;
+                
+                const grid = document.createElement('div'); grid.className = 'page-grid';
+                fd.pages.forEach(pd => {
+                    const card = document.createElement('div'); card.className = 'page-card' + (pd.selected ? ' selected' : '');
+                    card.innerHTML = `<img src="${pd.thumbnailURL}"><div class="page-number">Page ${pd.pageIndex + 1}</div><button class="preview-btn">🔍 Preview</button>`;
+                    
+                    if (pd.selected && pd.order !== null) {
+                        const badge = document.createElement('div'); badge.className = 'selection-order'; badge.textContent = pd.order + 1;
+                        card.appendChild(badge);
+                    }
+                    
+                    card.querySelector('.preview-btn').onclick = (e) => { e.stopPropagation(); openPreview(fd.id, pd.pageIndex); };
+                    card.onclick = () => toggleSelection(fd.id, pd.pageIndex);
+                    grid.appendChild(card);
+                });
+                section.appendChild(grid);
+                filesContainer.appendChild(section);
+            });
+        }
+
+        function toggleSelection(fileId, pageIndex) {
+            const fd = filesData.find(f => f.id === fileId); if (!fd) return;
+            const pd = fd.pages[pageIndex]; if (!pd) return;
+
+            if (pd.selected) {
+                pd.selected = false; pd.order = null;
+                const sel = []; filesData.forEach(f => f.pages.forEach(p => { if (p.selected) sel.push(p); }));
+                sel.sort((a, b) => a.order - b.order).forEach((p, i) => p.order = i);
+                selectionCounter = sel.length;
+            } else {
+                pd.selected = true; pd.order = selectionCounter++;
+            }
+            renderUI(); updateMergeButton();
+        }
+
+        function updateMergeButton() {
+            const total = filesData.reduce((s, f) => s + f.pages.filter(p => p.selected).length, 0);
+            mergeBtn.disabled = total === 0;
+            statusMsg.textContent = total > 0 ? `${total} page(s) selected.` : 'Click pages above to select them.';
+        }
+
+        /* Preview Logic */
+        function updateZoomUI() { zoomLevelText.textContent = Math.round(previewZoom * 100) + '%'; }
+        zoomInBtn.onclick = () => { previewZoom = Math.min(4, previewZoom + 0.25); updateZoomUI(); renderPreview(); };
+        zoomOutBtn.onclick = () => { previewZoom = Math.max(0.5, previewZoom - 0.25); updateZoomUI(); renderPreview(); };
+        function openPreview(fileId, pageIndex) { previewState = { fileId, pageIndex }; previewZoom = 1; updateZoomUI(); previewModal.classList.add('active'); renderPreview(); }
+        function closePreview() { previewModal.classList.remove('active'); }
+
+        async function renderPreview() {
+            const token = ++previewRenderToken;
+            const fd = filesData.find(f => f.id === previewState.fileId); if (!fd) return;
+            const page = await fd.pdfJsDoc.getPage(previewState.pageIndex + 1);
+            if (token !== previewRenderToken) return;
+
+            const base = page.getViewport({ scale: 1 });
+            const fitScale = Math.min((previewBody.clientWidth - 32) / base.width, (previewBody.clientHeight - 32) / base.height);
+            const viewport = page.getViewport({ scale: fitScale * previewZoom * (window.devicePixelRatio || 1) });
+
+            previewCanvas.width = viewport.width; previewCanvas.height = viewport.height;
+            previewCanvas.style.width = (viewport.width / (window.devicePixelRatio || 1)) + 'px';
+            previewCanvas.style.height = (viewport.height / (window.devicePixelRatio || 1)) + 'px';
+
+            const ctx = previewCanvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, viewport.width, viewport.height);
+            await page.render({ canvasContext: ctx, viewport }).promise;
+            if (token !== previewRenderToken) return;
+
+            previewTitle.textContent = `${fd.name} - Page ${previewState.pageIndex + 1} of ${fd.pages.length}`;
+            const pd = fd.pages[previewState.pageIndex];
+            previewSelectBtn.textContent = pd.selected ? `✓ Deselect (Order #${pd.order + 1})` : 'Select This Page';
+            previewSelectBtn.className = 'preview-select-btn' + (pd.selected ? ' selected' : '');
+            previewPrevBtn.disabled = previewState.pageIndex === 0;
+            previewNextBtn.disabled = previewState.pageIndex >= fd.pages.length - 1;
+        }
+
+        previewSelectBtn.onclick = () => { toggleSelection(previewState.fileId, previewState.pageIndex); renderPreview(); };
+        previewPrevBtn.onclick = () => { if (previewState.pageIndex > 0) { previewState.pageIndex--; renderPreview(); } };
+        previewNextBtn.onclick = () => { const fd = filesData.find(f => f.id === previewState.fileId); if (fd && previewState.pageIndex < fd.pages.length - 1) { previewState.pageIndex++; renderPreview(); } };
+        document.querySelector('.close-modal').onclick = closePreview;
+        previewModal.onclick = (e) => { if (e.target === previewModal) closePreview(); };
+
+        /* Upload Events */
+        dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add('dragover'); };
+        dropZone.ondragleave = () => dropZone.classList.remove('dragover');
+        dropZone.ondrop = (e) => { e.preventDefault(); dropZone.classList.remove('dragover'); processFiles(Array.from(e.dataTransfer.files)); };
+        fileInput.onchange = (e) => processFiles(Array.from(e.target.files));
+
+        /* Merge Event */
+        mergeBtn.onclick = async () => {
+            mergeBtn.disabled = true; loadingOverlay.classList.add('active');
+            await new Promise(r => setTimeout(r, 50)); // Let UI update
+
+            try {
+                const selected = [];
+                filesData.forEach(f => f.pages.forEach(p => { if (p.selected) selected.push({ fileData: f, pageData: p, order: p.order }); }));
+                selected.sort((a, b) => a.order - b.order);
+                if (!selected.length) throw new Error("No pages selected");
+
+                const mergedPdf = await PDFLib.PDFDocument.create();
+                const groups = new Map();
+                selected.forEach(sp => {
+                    if (!groups.has(sp.fileData.id)) groups.set(sp.fileData.id, { fd: sp.fileData, idxs: [] });
+                    groups.get(sp.fileData.id).idxs.push(sp.pageData.pageIndex);
+                });
+
+                const map = new Map();
+                for (const [id, g] of groups) {
+                    const copied = await mergedPdf.copyPages(g.fd.pdfDoc, g.idxs);
+                    copied.forEach((p, i) => map.set(`${id}-${g.idxs[i]}`, p));
+                }
+                selected.forEach(sp => { const p = map.get(`${sp.fileData.id}-${sp.pageData.pageIndex}`); if (p) mergedPdf.addPage(p); });
+
+                const bytes = await mergedPdf.save();
+                const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+                a.download = 'Merged_Document.pdf'; a.click();
+                statusMsg.textContent = '✅ Success! Check your downloads.';
+            } catch (err) {
+                statusMsg.innerHTML = `<span class="error-msg">Error: ${err.message}</span>`;
+            } finally {
+                mergeBtn.disabled = false; loadingOverlay.classList.remove('active');
+            }
+        };
+    </script>
+</body>
+</html>
